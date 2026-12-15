@@ -5,6 +5,7 @@
 <title>ระบบติดตามงบประมาณและสถานะดำเนินงาน โครงการชลประทานอุตรดิตถ์</title>
 <meta name="claude:search" content="ระบบติดตามงบประมาณและสถานะการจัดซื้อจัดจ้างของโครงการชลประทานอุตรดิตถ์ ปีงบประมาณ 2570 ดูภาพรวม 16 โครงการ แยกตามหมวดรายจ่ายและหน่วยงาน เพิ่มรายการย่อย ติดตามขั้นตอน EGP ถึงส่งเบิก และมีหน้าผู้ดูแลระบบ ธีมน้ำเงินทอง คล้ายแดชบอร์ดงบประมาณราชการ">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&family=Sarabun:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f0f4f9;--card:#fff;--ink:#0a1226;--mut:#3f4b63;--line:#dfe5ee;--navy:#0f2a5c;--gold:#f5b301;--th:#fdf0c4;--thk:#fbd85d;--sub:#e8f0fb;--red:#a52a1d;--grn:#0b6b49;--amb:#8a5a00;--in:#fff;
@@ -73,6 +74,8 @@ footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding
 <main id="app"></main>
 <footer><span id="fl"></span><span id="fr"></span></footer>
 <script>
+/* ===== ตั้งค่า Firebase: นำค่าจาก Firebase Console > Project settings > Your apps (Web) มาใส่ตรงนี้ ===== */
+const FB_CFG={apiKey:"",authDomain:"",projectId:"",storageBucket:"",messagingSenderId:"",appId:""};
 const K='irr2570v1',CATS=['จ้าง','วัสดุหลัก (แผน 1)','วัสดุหลัก (แผน 2)','ไม้แปรรูป (แผน 3)','น้ำมันเชื้อเพลิง','อะไหล่/เบ็ดเตล็ด','ค่าตอบแทนใช้สอย','ค่าจ้างชั่วคราว'],
 STEPS=['EGP','ดำเนินการจัดหา EGP','ประกาศผู้ชนะ','ทำข้อผูกพัน/ใบสั่ง/สัญญา','อยู่ระหว่างการดำเนินงาน','ส่งมอบงาน','ตรวจรับ','คุมแผน','ส่งเบิก'];
 const TD={tags:['กรมชลประทาน','ปีงบประมาณ 2570','แผนพัสดุและจัดซื้อจัดจ้าง'],title:'ระบบติดตามงบประมาณและสถานะดำเนินงาน\nโครงการชลประทานอุตรดิตถ์',sub:'งานควบคุมวัสดุ ครุภัณฑ์ และสัญญาจ้าง · ตรวจสอบสถานะจัดหา EGP ตรวจรับ และส่งเบิก'};const CD=CATS.slice(),HD={no:'ลำดับ',unit:'ฝ่าย/งาน',name:'ชื่องานโครงการ',budget:'งบประมาณได้รับ',transfer:'ยอดโอน',total:'รวม',status:'สถานะดำเนินงาน',act:'จัดการ',subName:'รายการย่อย',subTotal:'รวม'};
@@ -101,13 +104,13 @@ const subs=[['ซ่อมแซมระบบท่อส่งน้ำ อ�
 return{units:['สบ.1','สบ.2','สบ.3','ชก.','จน.'],nid:100,
 P:D.map((d,i)=>({id:i+1,unit:d[0],name:d[1],budget:d[2],alloc:d[3],note:d[4]||'',items:[],subs:i==15?subs:[]}))}}
 function load(){try{S=JSON.parse(localStorage.getItem(K))}catch(x){}if(!S||!S.P)S=seed();norm();S.P.forEach(p=>p.subs.forEach(s=>{if(!s[2])s[2]=S.nid++}))}
-function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(x){}}
+function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(x){}fbPush()}
 const P=id=>S.P.find(p=>p.id==id),tot=p=>sum(p.alloc),spent=(p,c)=>sum(p.items.filter(i=>i.cat==c).map(i=>i.amt)),
 done=p=>sum(p.items.filter(i=>i.st==8).map(i=>i.amt));
 function go(v,id){view=v;if(id)cur=id;cat=0;sf='all';UD=null;at='items';showSub=null;subId=null;render();scrollTo(0,0)}
 function render(){
 $('#nav').innerHTML=`<button class="${view=='ov'?'on':''}" onclick="go('ov')">ภาพรวมทั้งหมด (${S.P.length} โครงการ)</button><button class="${view=='det'?'on':''}" onclick="go('det',cur)">รายละเอียดรายโครงการ &amp; สถานะ</button><button class="ad ${view=='adm'?'on':''}" onclick="go('adm')">จัดการระบบ (Admin)</button>${AU?`<button onclick="lockIt()" title="ล็อกระบบ">🔓 ล็อก</button>`:''}`;
-updHead();$('#fl').textContent='โครงการชลประทานอุตรดิตถ์ สำนักงานชลประทานที่ 3 กรมชลประทาน';$('#fr').textContent='ระบบบันทึกและติดตามสถานะการจัดซื้อจัดจ้างและงบประมาณ (ข้อมูลบันทึกอัตโนมัติในเบราว์เซอร์)';
+updHead();$('#fl').textContent='โครงการชลประทานอุตรดิตถ์ สำนักงานชลประทานที่ 3 กรมชลประทาน';$('#fr').textContent='ระบบบันทึกและติดตามสถานะการจัดซื้อจัดจ้างและงบประมาณ ('+fbS+')';
 $('#app').innerHTML=view=='ov'?ovH():view=='det'?detH():admH()}
 const KM={'งบประมาณได้รับ':['วงเงินงบประมาณรวมทั้งหมด','💵'],'ยอดจัดสรรตามแผน':['ยอดจัดสรรแผนใช้จ่ายรวม','📝'],'ดำเนินการแล้ว':['ดำเนินการจัดซื้อ/จ้างแล้ว (สะสม)','🚚'],'ยอดคงเหลือ':['งบประมาณคงเหลือสุทธิ','💰']};
 function kp(l,v,s,c){const m=KM[l];return`<div class="k" style="--c:${c}">${m?`<span class="ic">${m[1]}</span><span class="tg">${l}</span><small>${m[0]}</small>`:`<small>${l}</small>`}<b${m&&c!='#2563eb'?` style="color:${c}"`:''}>${f(v)}</b><i>${s}</i></div>`}
@@ -213,7 +216,21 @@ function pwCancel(){closeM();_pend=null;const c=window._pcancel;window._pcancel=
 function lockIt(){AU=0;try{sessionStorage.removeItem('adm_ok')}catch(x){}if(view=='adm')view='ov';render();scrollTo(0,0)}
 ['addIt','edIt','delIt','edP','delP','edS','delS','imp','rstH','rstT','saveH','saveT','saveU','delU','saveP','saveIt','saveS','setSt'].forEach(n=>{const o=window[n];if(typeof o!='function')return;window[n]=function(...a){if(AU)return o.apply(this,a);auth(()=>o.apply(null,a),n=='setSt'?()=>render():null)}});
 {const og=go;window.go=function(v,id){if(v=='adm'&&!AU)auth(()=>og(v,id));else og(v,id)}}
-load();render();hh();addEventListener('resize',hh);setTimeout(hh,600);
+
+/* ===== Firebase Firestore: เอกสารเดียว irrigation/data2570 เก็บข้อมูลทั้งระบบเป็น JSON ===== */
+let fbS='เก็บข้อมูลในเบราว์เซอร์ (ยังไม่ได้เชื่อม Firebase)',FBdoc=null,FBT=0,FBlast='';
+const fbOn=()=>!!(FB_CFG.apiKey&&FB_CFG.projectId&&window.firebase);
+function fbNote(){const f=$('#fr');f&&(f.textContent='ระบบบันทึกและติดตามสถานะการจัดซื้อจัดจ้างและงบประมาณ ('+fbS+')')}
+function applyRemote(j){try{const d=JSON.parse(j);if(!d||!d.P||!d.units)return;S=d;norm();S.P.forEach(p=>p.subs.forEach(s=>{if(!s[2])s[2]=S.nid++}));if(!S.P.find(p=>p.id==cur))cur=S.P[0]?S.P[0].id:1;try{localStorage.setItem(K,JSON.stringify(S))}catch(x){}if(!$('#mo')&&!UD)render()}catch(x){}}
+function fbPush(){if(!FBdoc||!AU)return;clearTimeout(FBT);FBT=setTimeout(()=>{const j=JSON.stringify(S);FBlast=j;FBdoc.set({json:j,wk:String(PWH),updated:firebase.firestore.FieldValue.serverTimestamp()}).then(()=>{fbS='☁ บันทึกขึ้น Firebase แล้ว';fbNote()}).catch(e=>{fbS='⚠ บันทึกขึ้น Firebase ไม่สำเร็จ ('+(e.code||'error')+')';fbNote();nt('บันทึกขึ้น Firebase ไม่สำเร็จ ('+(e.code||'error')+') ข้อมูลยังอยู่ในเบราว์เซอร์นี้ — ตรวจสอบ Rules ของ Firestore')})},400)}
+function fbInit(){if(!fbOn()){fbNote();return}
+try{firebase.initializeApp(FB_CFG);FBdoc=firebase.firestore().collection('irrigation').doc('data2570');fbS='กำลังเชื่อมต่อ Firebase...';fbNote();
+FBdoc.onSnapshot(snap=>{if(snap.metadata.hasPendingWrites)return;
+if(snap.exists){const j=(snap.data()||{}).json;if(j&&j!==FBlast){FBlast=j;applyRemote(j)}fbS='☁ เชื่อมต่อ Firebase แล้ว · ข้อมูลซิงก์อัตโนมัติ'}
+else{fbS='☁ เชื่อมต่อ Firebase แล้ว (ยังไม่มีข้อมูลบนคลาวด์ จะสร้างเมื่อผู้ดูแลบันทึกครั้งแรก)';if(AU)fbPush()}
+fbNote()},err=>{fbS='⚠ เชื่อมต่อ Firebase ไม่ได้ ('+(err.code||'error')+') ใช้ข้อมูลในเบราว์เซอร์แทน';fbNote()})}
+catch(x){fbS='⚠ ตั้งค่า Firebase ไม่ถูกต้อง ใช้ข้อมูลในเบราว์เซอร์แทน';fbNote()}}
+load();render();hh();addEventListener('resize',hh);setTimeout(hh,600);fbInit();
 </script>
 </body>
 </html>
